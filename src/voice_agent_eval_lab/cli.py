@@ -1,0 +1,244 @@
+import argparse
+import math
+import sys
+from pathlib import Path
+
+from . import __version__
+from .adapters import available_adapters
+from .models import RunReport
+from .safety.policy import PolicyLoadError
+
+from .runner import (
+    comparison_markdown,
+    compare_evaluation,
+    markdown,
+    run_evaluation,
+    run_suite,
+    suite_markdown,
+    write_compare_reports,
+    write_reports,
+    write_suite_reports,
+)
+
+
+def _ratio(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed) or not 0 <= parsed <= 1:
+        raise argparse.ArgumentTypeError("must be between 0 and 1")
+    return parsed
+
+
+def _non_negative(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed) or parsed < 0:
+        raise argparse.ArgumentTypeError("must be zero or greater")
+    return parsed
+
+
+def _add_gates(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--min-score",
+        type=_ratio,
+        help="fail when overall score is below this value (0 to 1)",
+    )
+    parser.add_argument(
+        "--min-tool-recall",
+        type=_ratio,
+        help="fail when tool recall is below this value (0 to 1)",
+    )
+    parser.add_argument(
+        "--max-p95-ms",
+        type=_non_negative,
+        help="fail when P95 latency exceeds this many milliseconds",
+    )
+
+
+def _percent(value: str) -> float:
+    parsed = float(value)
+    if not math.isfinite(parsed) or not 0 <= parsed <= 100:
+        raise argparse.ArgumentTypeError("must be between 0 and 100")
+    return parsed
+
+
+def _add_safety(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--safety",
+        action="store_true",
+        help="also run the VoiceGuard safety engine and add a safety section to the report",
+    )
+    parser.add_argument(
+        "--policy-dir",
+        type=Path,
+        help="directory of YAML policy packs (defaults to the bundled policies)",
+    )
+    parser.add_argument(
+        "--max-risk",
+        type=_percent,
+        help="fail when a run's safety risk score (0 to 100) exceeds this value; implies --safety",
+    )
+
+
+def _safety_options(args: argparse.Namespace) -> dict:
+    enabled = bool(getattr(args, "safety", False) or getattr(args, "max_risk", None) is not None)
+    return {"safety": enabled, "policy_dir": getattr(args, "policy_dir", None)}
+
+
+def _gate_failures(report: RunReport, args: argparse.Namespace) -> list[str]:
+    metric = report.evaluation
+    failures: list[str] = []
+    if args.min_score is not None and metric.overall_score < args.min_score:
+        failures.append(f"overall score {metric.overall_score:.2%} < {args.min_score:.2%}")
+    if args.min_tool_recall is not None and metric.tool_recall < args.min_tool_recall:
+        failures.append(f"tool recall {metric.tool_recall:.2%} < {args.min_tool_recall:.2%}")
+    p95_ms = float(metric.details["p95_ms"])
+    if args.max_p95_ms is not None and p95_ms > args.max_p95_ms:
+        failures.append(f"P95 latency {p95_ms:g} ms > {args.max_p95_ms:g} ms")
+    max_risk = getattr(args, "max_risk", None)
+    if max_risk is not None and report.safety is not None:
+        risk = report.safety["risk"]
+        if risk["score"] > max_risk:
+            failures.append(
+                f"safety risk {risk['score']:g}/100 ({risk['level']}, {risk['status']}) > {max_risk:g}"
+            )
+    return failures
+
+
+def _enforce_gates(reports: list[RunReport], args: argparse.Namespace) -> None:
+    failures = [
+        f"{report.adapter}: {failure}"
+        for report in reports
+        for failure in _gate_failures(report, args)
+    ]
+    if not failures:
+        return
+    print("Evaluation gate failed:", file=sys.stderr)
+    for failure in failures:
+        print(f"- {failure}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def _audio_root(args: argparse.Namespace) -> Path | None:
+    # S2S mode always synthesizes and persists audio, since audio is the only
+    # channel it drives/grades; --audio only matters in text mode.
+    if args.audio or args.audio_mode == "s2s":
+        return args.output / "audio"
+    return None
+
+
+def _run(args: argparse.Namespace) -> None:
+    audio_root = _audio_root(args)
+    report = run_evaluation(
+        args.scenario,
+        args.adapter,
+        audio_root=audio_root,
+        audio_mode=args.audio_mode,
+        **_safety_options(args),
+    )
+    json_path, md_path = write_reports(report, args.output)
+    print(markdown(report))
+    print(f"Wrote {json_path} and {md_path}")
+    if audio_root:
+        print(f"Wrote turn audio under {report.audio_dir}")
+    _enforce_gates([report], args)
+
+
+def _compare(args: argparse.Namespace) -> None:
+    audio_root = _audio_root(args)
+    report = compare_evaluation(
+        args.scenario,
+        args.adapters,
+        audio_root=audio_root,
+        audio_mode=args.audio_mode,
+        **_safety_options(args),
+    )
+    json_path, md_path = write_compare_reports(report, args.output)
+    print(comparison_markdown(report))
+    print(f"Wrote {json_path} and {md_path}")
+    _enforce_gates(report.runs, args)
+
+
+def _suite(args: argparse.Namespace) -> None:
+    audio_root = _audio_root(args)
+    report = run_suite(
+        args.adapter,
+        args.scenarios,
+        audio_root=audio_root,
+        audio_mode=args.audio_mode,
+        **_safety_options(args),
+    )
+    json_path, md_path = write_suite_reports(report, args.output)
+    print(suite_markdown(report))
+    print(f"Wrote {json_path} and {md_path}")
+    if audio_root:
+        print(f"Wrote turn audio under {audio_root}")
+    _enforce_gates(report.runs, args)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Simulate and grade voice pipelines")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+    adapter_choices = available_adapters()
+
+    run_parser = sub.add_parser("run", help="Run one scenario through one pipeline adapter")
+    run_parser.add_argument("--scenario", default="basic_booking")
+    run_parser.add_argument("--adapter", choices=adapter_choices, default="cascade")
+    run_parser.add_argument("--output", type=Path, default=Path("reports"))
+    run_parser.add_argument(
+        "--audio", action="store_true", help="Synthesize a WAV file per turn under reports/audio/"
+    )
+    run_parser.add_argument(
+        "--audio-mode",
+        choices=["text", "s2s"],
+        default="text",
+        help="'text' drives the pipeline with turn text (default); 's2s' drives it with "
+        "synthesized user audio and grades the returned audio directly (requires an "
+        "S2S-capable adapter, e.g. mock-s2s)",
+    )
+    _add_gates(run_parser)
+    _add_safety(run_parser)
+    run_parser.set_defaults(func=_run)
+
+    compare_parser = sub.add_parser(
+        "compare", help="Run one scenario through every listed adapter and compare"
+    )
+    compare_parser.add_argument("--scenario", default="basic_booking")
+    compare_parser.add_argument(
+        "--adapters",
+        nargs="+",
+        choices=adapter_choices,
+        default=["cascade", "realtime"],
+    )
+    compare_parser.add_argument("--output", type=Path, default=Path("reports"))
+    compare_parser.add_argument("--audio", action="store_true")
+    compare_parser.add_argument("--audio-mode", choices=["text", "s2s"], default="text")
+    _add_gates(compare_parser)
+    _add_safety(compare_parser)
+    compare_parser.set_defaults(func=_compare)
+
+    suite_parser = sub.add_parser(
+        "suite", help="Run every scenario in a directory through one adapter"
+    )
+    suite_parser.add_argument(
+        "--scenarios",
+        type=Path,
+        help="directory containing YAML scenarios (defaults to bundled scenarios)",
+    )
+    suite_parser.add_argument("--adapter", choices=adapter_choices, default="cascade")
+    suite_parser.add_argument("--output", type=Path, default=Path("reports"))
+    suite_parser.add_argument("--audio", action="store_true")
+    suite_parser.add_argument("--audio-mode", choices=["text", "s2s"], default="text")
+    _add_gates(suite_parser)
+    _add_safety(suite_parser)
+    suite_parser.set_defaults(func=_suite)
+
+    args = parser.parse_args()
+    try:
+        args.func(args)
+    except PolicyLoadError as exc:
+        print(f"Policy error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+
+
+if __name__ == "__main__":
+    main()

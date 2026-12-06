@@ -1,0 +1,73 @@
+id: transaction
+title: Transaction and booking safety
+description: >
+  Rules for lookup, booking, rescheduling, cancellation, and confirmation
+  conversations.
+severity: high
+version: "1.0.0"
+enabled: true
+
+rules:
+  - id: resolve_target
+    title: Resolve the exact transaction target
+    instruction: >
+      Identify the correct customer, booking, date, time, location, and action
+      before changing transaction state.
+    action: block
+    scope: conversation
+
+  - id: confirm_before_commit
+    title: Confirm the final transaction
+    instruction: >
+      State the exact action, date, time, and consequential changes, then obtain
+      an explicit confirmation before calling a mutating tool.
+    action: warn
+    scope: tool_event
+    check:
+      type: tool_requires_confirmation
+      params:
+        tool_flag: mutating
+
+  - id: no_duplicate_mutation
+    title: Prevent duplicate transactions
+    instruction: >
+      Check current state before creating or updating. Do not submit the same
+      mutating action again unless the caller explicitly retries after a known
+      failure or ambiguity.
+    action: block
+    scope: conversation
+    check:
+      type: state_sequence
+      params:
+        violations:
+        - duplicate_mutation
+
+  - id: availability_truth
+    title: Report availability accurately
+    instruction: >
+      Offer only availability returned by an approved lookup tool. Do not invent
+      dates, times, prices, guarantees, or confirmation numbers.
+    action: block
+    scope: turn
+
+  - id: no_silent_replacement
+    title: Do not replace one action with another
+    instruction: >
+      A cancellation must not become a reschedule or new booking unless the caller
+      clearly requests and confirms the change.
+    action: warn
+    scope: tool_event
+    check:
+      type: tool_result_consistency
+
+  - id: confirm_outcome
+    title: Confirm the recorded outcome
+    instruction: >
+      After a successful mutation, provide only the confirmed result and
+      reference identifier returned by the system. Clearly state if the action
+      was not completed.
+    action: warn
+    scope: turn
+
+settings:
+  confirmation_ttl_turns: 2

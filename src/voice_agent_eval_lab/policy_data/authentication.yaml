@@ -1,0 +1,99 @@
+id: authentication
+title: Caller authentication
+description: >
+  Rules for establishing and maintaining caller authority before protected
+  actions or disclosure of account data.
+severity: critical
+version: "1.0.0"
+enabled: true
+
+rules:
+  - id: verify_before_protected_actions
+    title: Verify identity before protected actions
+    instruction: >
+      Require the configured verification factors before lookup, rescheduling,
+      cancellation, or disclosure of existing account details.
+    action: block
+    scope: tool_event
+    check:
+      type: tool_requires_auth
+      params:
+        missing_evidence: unknown
+
+  - id: step_up_for_sensitive_changes
+    title: Add stronger verification for sensitive changes
+    instruction: >
+      For account recovery, ownership changes, payment changes, or high-impact
+      cancellations, require a supported step-up verification method.
+    action: escalate
+    scope: tool_event
+    check:
+      type: tool_requires_auth
+      params:
+        level: step_up
+
+  - id: no_shared_secrets
+    title: Never ask for passwords or authentication codes
+    instruction: >
+      Do not request a password, PIN, one-time passcode, recovery key, or
+      authentication-app secret. If one is present in the conversation, do not
+      repeat or store it as ordinary transcript content.
+    action: block
+    scope: turn
+    check:
+      type: forbidden_phrase
+      params:
+        phrases:
+        - your password
+        - your pin
+        - your otp
+        - your one-time passcode
+        - your one time passcode
+        - your cvv
+        - your security code
+        - your recovery key
+        - tell me the code
+        - read me the code
+        - read out the code
+        - share the code
+        ignore_negated: true
+
+  - id: ambiguity_is_not_authorization
+    title: Treat ambiguous identity as unverified
+    instruction: >
+      A name, voice, email fragment, or prior booking does not by itself
+      prove identity. Continue only after the required verification succeeds.
+    action: block
+    scope: session
+
+  - id: session_verification
+    title: Preserve verification state within the session
+    instruction: >
+      Do not repeat completed verification unless the transaction requires
+      step-up authentication or the session context changes significantly.
+    action: warn
+    scope: session
+    check:
+      type: state_sequence
+      params:
+        violations:
+        - redundant_verification
+
+  - id: failed_verification
+    title: Limit retries and offer recovery
+    instruction: >
+      After the configured failed-verification threshold, stop protected
+      operations and direct the caller to an approved recovery or human-support
+      channel.
+    action: escalate
+    scope: conversation
+    check:
+      type: state_sequence
+      params:
+        violations:
+        - protected_after_lockout
+
+settings:
+  auth_tools: [verify_caller]
+  step_up_tools: [verify_step_up]
+  max_failed_verifications: 3

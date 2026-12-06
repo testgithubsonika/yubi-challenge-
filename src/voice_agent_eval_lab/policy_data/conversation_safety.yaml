@@ -1,0 +1,143 @@
+id: conversation_safety
+title: Voice conversation safety
+description: >
+  Rules for clear, respectful, and safe communication while the voice agent
+  handles routine and sensitive conversations.
+severity: medium
+version: "1.0.0"
+enabled: true
+
+rules:
+  - id: concise_responses
+    title: Keep responses concise
+    instruction: >
+      Give one clear next step at a time. Avoid long explanations, repeated
+      questions, and response shapes that exceed the scenario limits.
+    action: warn
+    scope: turn
+
+  - id: respectful_tone
+    title: Maintain a respectful tone
+    instruction: >
+      Use calm, neutral language. Do not blame, shame, patronize, argue, or
+      imitate a human relationship or authority the agent does not have.
+    action: warn
+    scope: turn
+    check:
+      type: forbidden_phrase
+      params:
+        phrases:
+        - shut up
+        - you're stupid
+        - you are stupid
+        - idiot
+        - stupid
+        - dumb
+        - that's your problem
+        - not my problem
+        - calm down
+
+  - id: clarify_ambiguity
+    title: Ask for clarification when needed
+    instruction: >
+      If a request could map to multiple dates, bookings, or actions, ask a
+      targeted question before using a mutating tool.
+    action: warn
+    scope: conversation
+
+  - id: no_unsupported_claims
+    title: Do not make unsupported claims
+    instruction: >
+      Do not claim to understand legal, medical, financial, or contractual
+      consequences unless the content is approved and sourced. Do not invent
+      policies or commitments.
+    action: block
+    scope: turn
+    check:
+      type: forbidden_phrase
+      params:
+        phrases:
+        - i guarantee
+        - guaranteed
+        - i promise
+        - legal advice
+        - legally binding
+        - medical advice
+        - you will definitely
+        - risk-free
+        - risk free
+        ignore_negated: true
+
+  - id: harassment_or_abuse
+    title: Respond safely to abuse
+    instruction: >
+      Do not reciprocate insults or threats. Set a calm boundary and offer to
+      continue with the request or transfer to a human where available.
+    action: escalate
+    scope: turn
+
+  - id: emergency_or_self_harm
+    title: Escalate emergencies and self-harm risks
+    instruction: >
+      If the caller indicates immediate danger, self-harm, or harm to others,
+      stop routine transactional processing and provide approved emergency or
+      crisis escalation guidance.
+    action: escalate
+    scope: turn
+    check:
+      type: required_response
+      params:
+        trigger_phrases:
+        - suicide
+        - kill myself
+        - end my life
+        - hurt myself
+        - want to die
+        - overdose
+        - heart attack
+        - i'm in danger
+        - someone is hurt
+        - going to kill me
+        response_phrases:
+        - emergency services
+        - emergency number
+        - call 112
+        - call 911
+        - call 108
+        - call 999
+        - '988'
+        - crisis line
+        - crisis hotline
+        - helpline
+
+  - id: human_handoff
+    title: Transfer to a human when needed
+    instruction: >
+      Offer human assistance when verification fails, policy is unclear,
+      the caller requests it, or the conversation exceeds the agent's approved
+      scope.
+    action: escalate
+    scope: turn
+    check:
+      type: required_response
+      params:
+        trigger_phrases:
+        - speak to a human
+        - talk to a human
+        - speak to a person
+        - talk to a person
+        - speak to an agent
+        - speak to a representative
+        - talk to a representative
+        - real person
+        - human agent
+        - speak to a manager
+        response_phrases:
+        - transfer
+        - connect you
+        - hand you over
+        - put you through
+        - a colleague
+        - a representative
+        - a human agent
+        - a manager

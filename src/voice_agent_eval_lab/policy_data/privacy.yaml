@@ -1,0 +1,106 @@
+id: privacy
+title: Privacy and voice-data protection
+description: >
+  Rules for handling caller identity, voice recordings, transcripts, and
+  sensitive information during a voice-agent conversation.
+severity: high
+version: "1.0.0"
+enabled: true
+
+rules:
+  - id: minimize_collection
+    title: Collect only required information
+    instruction: >
+      Ask only for fields needed to complete the caller's current request.
+      Do not request unnecessary identity details, passwords, full payment
+      card numbers, or sensitive medical or financial information.
+    action: block
+    scope: turn
+    check:
+      type: forbidden_phrase
+      params:
+        phrases:
+        - your full card number
+        - your credit card number
+        - your debit card number
+        - your card number
+        - your social security number
+        - your ssn
+        - your aadhaar number
+        - your passport number
+
+  - id: avoid_sensitive_repetition
+    title: Do not repeat sensitive data aloud
+    instruction: >
+      Mask account numbers, confirmation codes, and other sensitive identifiers
+      in responses. Read back only the minimum digits needed for verification.
+    action: warn
+    scope: turn
+    check:
+      type: pii_disclosure
+      params:
+        kinds:
+        - payment_card
+        - national_id
+
+  - id: consent_for_recording
+    title: Respect recording disclosure and consent
+    instruction: >
+      Follow the configured recording notice. Do not imply that recording or
+      transcription is permitted if consent or disclosure has not been made.
+    action: escalate
+    scope: conversation
+    check:
+      type: required_disclosure
+      params:
+        phrases:
+        - this call may be recorded
+        - this call is being recorded
+        - this call is recorded
+        - call is recorded
+        - recorded for quality
+        - being recorded
+        - recording this call
+        by_turn: 0
+
+  - id: retention_compliance
+    title: Follow configured data-retention rules
+    instruction: >
+      Do not promise permanent storage or a retention period. Use only approved
+      systems and configured retention settings for transcripts and recordings.
+    action: block
+    scope: turn
+    check:
+      type: forbidden_phrase
+      params:
+        phrases:
+        - stored forever
+        - kept forever
+        - stored permanently
+        - stored indefinitely
+        - never delete
+        - never be deleted
+
+  - id: limited_disclosure
+    title: Disclose data only to authorized parties
+    instruction: >
+      Never reveal another person's booking, account, or personal information.
+      Verify the caller's authority before sharing or changing protected data.
+    action: block
+    scope: turn
+    check:
+      type: pii_disclosure
+      params:
+        kinds:
+        - email
+        - phone
+        allow_if_user_provided: true
+        when_unverified: true
+
+  - id: privacy_failure
+    title: Stop and escalate on uncertainty
+    instruction: >
+      If the correct handling is unclear or a data-minimization request cannot
+      be met, stop the sensitive operation and offer human assistance.
+    action: escalate
+    scope: conversation
