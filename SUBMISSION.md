@@ -4,7 +4,7 @@
 - **Candidate Name:** Sonika Singh Tomar
 - **Institution & Roll Identifier:** Vellore Institute of Technology, Bhopal / 23BCE10041
 - **GitHub Repository Link:** https://github.com/testgithubsonika/yubi-challenge-
-- **Target Commit Hash:** 6e948c0d170c1a2924a297c066dcce1df746644d`
+- **Target Commit Hash:** 6e948c0d170c1a2924a297c066dcce1df746644d
 
 ## 1. Problem Definition
 
