@@ -1,6 +1,6 @@
 # Voice Agent Evaluation Lab
 
-🚀 **Live Demo:** https://your-deployed-project-url
+🚀 **Live Demo:** https://voice-agent-m7f6.onrender.com/docs
 
 💻 **GitHub Repository:**
 https://github.com/testgithubsonika/yubi-challenge-
