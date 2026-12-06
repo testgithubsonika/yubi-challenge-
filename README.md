@@ -1,3 +1,10 @@
+# Voice Agent Evaluation Lab
+
+🚀 **Live Demo:** https://your-deployed-project-url
+
+💻 **GitHub Repository:**
+https://github.com/testgithubsonika/yubi-challenge-
+
 # VoiceGuard (voice-agent-eval-lab)
 
 VoiceGuard checks a voice-agent session against YAML policy packs and returns
